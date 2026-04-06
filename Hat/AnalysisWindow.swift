@@ -51,6 +51,7 @@ class AnalysisWindowManager: NSObject, NSWindowDelegate {
 
     func windowWillClose(_ notification: Notification) {
         window?.contentView = nil
+        window?.delegate = nil
         window = nil
     }
 }

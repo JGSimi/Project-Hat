@@ -233,6 +233,7 @@ class MainWindowManager: NSObject, NSWindowDelegate {
 
     func windowWillClose(_ notification: Notification) {
         window?.contentView = nil
+        window?.delegate = nil
         window = nil
     }
 }
@@ -341,6 +342,7 @@ class PermissionsWindowManager: NSObject, NSWindowDelegate {
 
     func windowWillClose(_ notification: Notification) {
         window?.contentView = nil
+        window?.delegate = nil
         window = nil
     }
 }
@@ -392,6 +394,7 @@ class WelcomeWindowManager: NSObject, NSWindowDelegate {
 
     func windowWillClose(_ notification: Notification) {
         window?.contentView = nil
+        window?.delegate = nil
         window = nil
     }
 }

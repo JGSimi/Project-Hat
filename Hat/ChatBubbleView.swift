@@ -4,8 +4,11 @@ struct ChatBubble: View {
     let message: ChatMessage
     var animationIndex: Int = 0
     var isGrouped: Bool = false
+    var isLastAssistantMessage: Bool = false
+    var onRegenerate: (() -> Void)? = nil
     @State private var isHovered = false
     @State private var showCopied = false
+    @State private var showRegenerated = false
 
     private static let timeFormatter: DateFormatter = {
         let f = DateFormatter()
@@ -154,12 +157,36 @@ struct ChatBubble: View {
                                 .padding(.vertical, 4)
                         }
 
-                        // Copy button + timestamp — appear on hover
+                        // Hover actions: timestamp, regenerate, copy
                         if isHovered && !message.content.isEmpty {
                             HStack(spacing: 6) {
                                 Text(timeString)
                                     .font(.system(size: 9, weight: .regular))
                                     .foregroundStyle(Theme.Colors.textMuted.opacity(0.8))
+
+                                // Regenerate button — only on last assistant message, not during streaming
+                                if isLastAssistantMessage && !message.isUser && !message.isStreaming, let onRegenerate {
+                                    Button {
+                                        onRegenerate()
+                                    } label: {
+                                        HStack(spacing: 3) {
+                                            Image(systemName: showRegenerated ? "checkmark" : "arrow.clockwise")
+                                                .font(.system(size: 9, weight: .medium))
+                                            if showRegenerated {
+                                                Text("Regenerado!")
+                                                    .font(.system(size: 9, weight: .medium))
+                                            }
+                                        }
+                                        .foregroundStyle(showRegenerated ? Theme.Colors.success : Theme.Colors.textMuted)
+                                        .padding(.horizontal, 6)
+                                        .padding(.vertical, 3)
+                                        .background(Theme.Colors.glassSurfaceSecondary)
+                                        .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
+                                        .overlay(RoundedRectangle(cornerRadius: 5, style: .continuous).stroke(Theme.Colors.border, lineWidth: 0.5))
+                                    }
+                                    .buttonStyle(.plain)
+                                    .accessibilityLabel("Regenerar resposta")
+                                }
 
                                 Button {
                                     NSPasteboard.general.clearContents()

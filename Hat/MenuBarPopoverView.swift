@@ -171,14 +171,20 @@ struct MenuBarPopoverView: View {
                         popoverEmptyState
                     } else {
                         ForEach(viewModel.messages.indices, id: \.self) { index in
+                            let message = viewModel.messages[index]
                             let isGrouped = index > 0
-                                && viewModel.messages[index].isUser == viewModel.messages[index - 1].isUser
+                                && message.isUser == viewModel.messages[index - 1].isUser
+                            let isLastAssistant = !message.isUser && message.id == viewModel.messages.last(where: { !$0.isUser })?.id
                             ChatBubble(
-                                message: viewModel.messages[index],
+                                message: message,
                                 animationIndex: index,
-                                isGrouped: isGrouped
+                                isGrouped: isGrouped,
+                                isLastAssistantMessage: isLastAssistant,
+                                onRegenerate: isLastAssistant ? {
+                                    viewModel.regenerateLastResponse()
+                                } : nil
                             )
-                            .id(viewModel.messages[index].id)
+                            .id(message.id)
                             .transition(.maeBlurIn)
                         }
                     }

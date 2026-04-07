@@ -352,18 +352,22 @@ class AssistantViewModel: ObservableObject {
         await executeRequest(prompt: finalPrompt, rawImages: extractedImages.isEmpty ? nil : extractedImages, attachments: attachmentsToProcess.isEmpty ? nil : attachmentsToProcess)
     }
 
-    private func executeRequest(prompt: String, rawImages: [NSImage]?, attachments: [ChatAttachment]?) async {
+    private func executeRequest(prompt: String, rawImages: [NSImage]?, attachments: [ChatAttachment]?, skipUserMessage: Bool = false) async {
         isProcessing = true
 
         let systemPrompt = SettingsManager.systemPrompt
         let base64Images = rawImages?.compactMap { $0.resizedAndCompressedBase64() }
 
-        let history = messages.map { msg in
+        // For regeneration, exclude the last user message from history (it IS the prompt being re-sent)
+        let historySource = skipUserMessage ? Array(messages.dropLast()) : messages
+        let history = historySource.map { msg in
             ConversationTurn(role: msg.isUser ? "user" : "assistant", textContent: msg.content)
         }
 
-        let userMsg = ChatMessage(content: prompt, images: rawImages, attachments: attachments, isUser: true)
-        messages.append(userMsg)
+        if !skipUserMessage {
+            let userMsg = ChatMessage(content: prompt, images: rawImages, attachments: attachments, isUser: true)
+            messages.append(userMsg)
+        }
 
         // Add placeholder streaming message
         var placeholderMsg = ChatMessage(content: "", images: nil, isUser: false)
@@ -448,6 +452,30 @@ class AssistantViewModel: ObservableObject {
             isProcessing = false
         }
         streamingTask = task
+    }
+
+    func regenerateLastResponse() {
+        guard !isProcessing else { return }
+
+        // Find the last user message
+        guard let lastUserIndex = messages.lastIndex(where: { $0.isUser }) else { return }
+        let lastUserMessage = messages[lastUserIndex]
+
+        // Find the last AI message after the user message
+        guard let lastAIIndex = messages.lastIndex(where: { !$0.isUser }),
+              lastAIIndex > lastUserIndex else { return }
+
+        let prompt = lastUserMessage.content
+        let images = lastUserMessage.images
+
+        // Remove the last AI message with animation
+        withAnimation(Theme.Animation.snappy) {
+            messages.remove(at: lastAIIndex)
+        }
+
+        Task {
+            await executeRequest(prompt: prompt, rawImages: images, attachments: nil, skipUserMessage: true)
+        }
     }
 
     func cancelStreaming() {
@@ -562,8 +590,9 @@ struct ContentView: View {
             handleDrop(providers: providers)
             return true
         }
-        .onChange(of: viewModel.messages.count) { _, _ in
-            // Only save user messages here; assistant messages are saved when streaming ends
+        .onChange(of: viewModel.messages.count) { oldCount, newCount in
+            // Only save user messages when count increases (not on removal during regeneration)
+            guard newCount > oldCount else { return }
             if let lastMessage = viewModel.messages.last, lastMessage.isUser {
                 conversationManager.addMessage(
                     content: lastMessage.content,
@@ -651,7 +680,17 @@ struct ContentView: View {
                             let isGrouped = index > 0
                                 && message.isUser == viewModel.messages[index - 1].isUser
                                 && Calendar.current.isDate(message.timestamp, inSameDayAs: viewModel.messages[index - 1].timestamp)
-                            ChatBubble(message: message, animationIndex: index, isGrouped: isGrouped)
+                            let isLastAssistant = !message.isUser && message.id == viewModel.messages.last(where: { !$0.isUser })?.id
+                            ChatBubble(
+                                message: message,
+                                animationIndex: index,
+                                isGrouped: isGrouped,
+                                isLastAssistantMessage: isLastAssistant,
+                                onRegenerate: isLastAssistant ? {
+                                    conversationManager.removeLastMessage()
+                                    viewModel.regenerateLastResponse()
+                                } : nil
+                            )
                                 .frame(maxWidth: 680)
                                 .frame(maxWidth: .infinity)
                                 .id(message.id)

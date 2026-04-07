@@ -178,6 +178,16 @@ class ConversationManager: ObservableObject {
         saveIndex()
     }
 
+    func removeLastMessage() {
+        guard let id = activeConversationId,
+              let index = conversations.firstIndex(where: { $0.id == id }),
+              !conversations[index].messages.isEmpty else { return }
+        conversations[index].messages.removeLast()
+        conversations[index].updatedAt = Date()
+        saveConversation(conversations[index])
+        saveIndex()
+    }
+
     func clearActiveConversation() {
         guard let id = activeConversationId,
               let index = conversations.firstIndex(where: { $0.id == id }) else { return }

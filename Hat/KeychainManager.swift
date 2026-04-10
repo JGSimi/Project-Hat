@@ -99,15 +99,19 @@ struct KeychainManager {
             addQuery[kSecValueData as String] = data
             addQuery[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlocked
             let addStatus = SecItemAdd(addQuery as CFDictionary, nil)
+            #if DEBUG
             if addStatus != errSecSuccess {
                 print("Failed to save API key in Keychain. Status: \(addStatus)")
             }
+            #endif
             return
         }
 
+        #if DEBUG
         if updateStatus != errSecSuccess {
             print("Failed to update API key in Keychain. Status: \(updateStatus)")
         }
+        #endif
     }
 
     private func load(account: String) -> String? {
@@ -135,8 +139,10 @@ struct KeychainManager {
             kSecAttrAccount as String: account
         ]
         let status = SecItemDelete(query as CFDictionary)
+        #if DEBUG
         if status != errSecSuccess && status != errSecItemNotFound {
             print("Failed to delete API key from Keychain. Status: \(status)")
         }
+        #endif
     }
 }

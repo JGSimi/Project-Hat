@@ -297,7 +297,7 @@ class AssistantViewModel: ObservableObject {
 
         let prompt = "Análise de Tela"
 
-        let userMsg = ChatMessage(content: prompt, images: analysisImage != nil ? [analysisImage!] : nil, attachments: nil, isUser: true, source: .screenAnalysis)
+        let userMsg = ChatMessage(content: prompt, images: analysisImage.map { [$0] }, attachments: nil, isUser: true, source: .screenAnalysis)
         let assistantMsg = ChatMessage(content: analysisResult, images: nil, attachments: nil, isUser: false, source: .screenAnalysis)
 
         messages.append(userMsg)

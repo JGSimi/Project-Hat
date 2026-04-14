@@ -236,7 +236,8 @@ class AssistantViewModel: ObservableObject {
 
         guard !textoClipboard.isEmpty || copiedImage != nil else { return }
 
-        await executeRequest(prompt: textoClipboard, rawImages: copiedImage != nil ? [copiedImage!] : nil, attachments: nil)
+        // Prefer .map over force unwrap to avoid crash if guard condition is ever refactored
+        await executeRequest(prompt: textoClipboard, rawImages: copiedImage.map { [$0] }, attachments: nil)
     }
 
     func processarScreen() async {
@@ -297,7 +298,8 @@ class AssistantViewModel: ObservableObject {
 
         let prompt = "Análise de Tela"
 
-        let userMsg = ChatMessage(content: prompt, images: analysisImage != nil ? [analysisImage!] : nil, attachments: nil, isUser: true, source: .screenAnalysis)
+        // Prefer .map over force unwrap to avoid crash if guard condition is ever refactored
+        let userMsg = ChatMessage(content: prompt, images: analysisImage.map { [$0] }, attachments: nil, isUser: true, source: .screenAnalysis)
         let assistantMsg = ChatMessage(content: analysisResult, images: nil, attachments: nil, isUser: false, source: .screenAnalysis)
 
         messages.append(userMsg)
@@ -597,11 +599,7 @@ struct ContentView: View {
                 }
                 .keyboardShortcut("s", modifiers: .command)
 
-                MaeTag(
-                    label: inferenceMode == .local ? localModelName : apiModelName,
-                    icon: inferenceMode == .local ? "desktopcomputer" : "cloud.fill",
-                    color: Theme.Colors.textSecondary
-                )
+                InteractiveModelTag()
 
                 Spacer()
 

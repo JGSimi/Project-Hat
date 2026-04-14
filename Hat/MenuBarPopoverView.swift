@@ -131,12 +131,8 @@ struct MenuBarPopoverView: View {
                 .foregroundStyle(Theme.Colors.textPrimary)
                 .maeStaggered(index: 0, baseDelay: 0.08)
 
-            MaeTag(
-                label: inferenceMode == .local ? localModelName : apiModelName,
-                icon: inferenceMode == .local ? "desktopcomputer" : "cloud.fill",
-                color: Theme.Colors.textSecondary
-            )
-            .maeStaggered(index: 1, baseDelay: 0.08)
+            InteractiveModelTag()
+                .maeStaggered(index: 1, baseDelay: 0.08)
 
             Spacer()
 

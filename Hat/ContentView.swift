@@ -525,6 +525,12 @@ struct ContentView: View {
     @State private var isInputFocusedForBorder: Bool = false
     @State private var isAtBottom: Bool = true
 
+    // In-conversation search (Cmd+F)
+    @State private var isSearchOpen: Bool = false
+    @State private var searchQuery: String = ""
+    @State private var currentMatchIndex: Int = 0
+    @FocusState private var isSearchFocused: Bool
+
     init(showSidebar: Binding<Bool>, conversationManager: ConversationManager) {
         self._showSidebar = showSidebar
         self.conversationManager = conversationManager
@@ -580,6 +586,87 @@ struct ContentView: View {
                     isUser: false,
                     source: lastMessage.source
                 )
+            }
+        }
+        .onChange(of: conversationManager.activeConversationId) { _, _ in
+            closeSearch()
+        }
+        .background {
+            // Invisible button provides the Cmd+F shortcut scoped to this view
+            Button(action: toggleSearch) { Color.clear }
+                .buttonStyle(.plain)
+                .frame(width: 0, height: 0)
+                .opacity(0)
+                .keyboardShortcut("f", modifiers: .command)
+                .accessibilityHidden(true)
+        }
+    }
+
+    // MARK: - Search
+
+    private var searchMatches: [UUID] {
+        guard !searchQuery.isEmpty else { return [] }
+        return viewModel.messages.compactMap { msg in
+            guard !msg.isStreaming, !msg.content.isEmpty else { return nil }
+            return msg.content.range(
+                of: searchQuery,
+                options: [.caseInsensitive, .diacriticInsensitive]
+            ) != nil ? msg.id : nil
+        }
+    }
+
+    private var activeMatchID: UUID? {
+        let matches = searchMatches
+        guard !matches.isEmpty else { return nil }
+        let clamped = min(max(currentMatchIndex, 0), matches.count - 1)
+        return matches[clamped]
+    }
+
+    private func toggleSearch() {
+        if isSearchOpen {
+            // Already open: re-focus and select all text (macOS Find pattern)
+            isSearchFocused = true
+        } else {
+            withAnimation(Theme.Animation.snappy) { isSearchOpen = true }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
+                isSearchFocused = true
+            }
+        }
+    }
+
+    private func closeSearch() {
+        guard isSearchOpen || !searchQuery.isEmpty else { return }
+        isSearchFocused = false
+        withAnimation(Theme.Animation.smooth) {
+            isSearchOpen = false
+        }
+        searchQuery = ""
+        currentMatchIndex = 0
+    }
+
+    private func nextMatch(proxy: ScrollViewProxy) {
+        let matches = searchMatches
+        guard !matches.isEmpty else { return }
+        currentMatchIndex = (currentMatchIndex + 1) % matches.count
+        withAnimation(Theme.Animation.smooth) {
+            proxy.scrollTo(matches[currentMatchIndex], anchor: .center)
+        }
+    }
+
+    private func prevMatch(proxy: ScrollViewProxy) {
+        let matches = searchMatches
+        guard !matches.isEmpty else { return }
+        currentMatchIndex = currentMatchIndex > 0 ? currentMatchIndex - 1 : matches.count - 1
+        withAnimation(Theme.Animation.smooth) {
+            proxy.scrollTo(matches[currentMatchIndex], anchor: .center)
+        }
+    }
+
+    private func handleQueryChange(proxy: ScrollViewProxy) {
+        currentMatchIndex = 0
+        if let firstID = searchMatches.first {
+            withAnimation(Theme.Animation.smooth) {
+                proxy.scrollTo(firstID, anchor: .center)
             }
         }
     }
@@ -651,7 +738,13 @@ struct ContentView: View {
                             let isGrouped = index > 0
                                 && message.isUser == viewModel.messages[index - 1].isUser
                                 && Calendar.current.isDate(message.timestamp, inSameDayAs: viewModel.messages[index - 1].timestamp)
-                            ChatBubble(message: message, animationIndex: index, isGrouped: isGrouped)
+                            ChatBubble(
+                                message: message,
+                                animationIndex: index,
+                                isGrouped: isGrouped,
+                                searchQuery: isSearchOpen ? searchQuery : "",
+                                isActiveMatch: isSearchOpen && activeMatchID == message.id
+                            )
                                 .frame(maxWidth: 680)
                                 .frame(maxWidth: .infinity)
                                 .id(message.id)
@@ -664,6 +757,13 @@ struct ContentView: View {
             }
             .scrollContentBackground(.hidden)
             .background(Color.clear)
+            .overlay(alignment: .top) {
+                if isSearchOpen {
+                    searchBarView(proxy: proxy)
+                        .transition(.move(edge: .top).combined(with: .opacity))
+                        .zIndex(2)
+                }
+            }
             .overlay(alignment: .bottom) {
                 if !isAtBottom && !viewModel.messages.isEmpty {
                     MaeScrollToBottomButton {
@@ -673,6 +773,15 @@ struct ContentView: View {
                     }
                     .padding(.bottom, 8)
                     .transition(.maeScaleFade)
+                }
+            }
+            .onChange(of: searchQuery) { _, _ in
+                handleQueryChange(proxy: proxy)
+            }
+            .onChange(of: viewModel.isStreaming) { _, streaming in
+                // Recompute matches once streaming finishes (streaming msg was excluded)
+                if !streaming && isSearchOpen && !searchQuery.isEmpty {
+                    handleQueryChange(proxy: proxy)
                 }
             }
             .onChange(of: viewModel.messages.count) { _, _ in
@@ -687,6 +796,91 @@ struct ContentView: View {
                 }
             }
         }
+    }
+
+    // MARK: - Search Bar
+
+    @ViewBuilder
+    private func searchBarView(proxy: ScrollViewProxy) -> some View {
+        let matches = searchMatches
+        let hasQuery = !searchQuery.isEmpty
+        let hasMatches = !matches.isEmpty
+
+        HStack(spacing: 12) {
+            Image(systemName: "magnifyingglass")
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(Theme.Colors.textMuted)
+
+            TextField("Buscar na conversa...", text: $searchQuery)
+                .textFieldStyle(.plain)
+                .font(.system(size: 13, weight: .regular))
+                .foregroundStyle(Theme.Colors.textPrimary)
+                .focused($isSearchFocused)
+                .onSubmit { nextMatch(proxy: proxy) }
+                .accessibilityLabel("Buscar na conversa")
+                .accessibilityHint("Digite para buscar. Pressione Enter para próximo resultado.")
+                .accessibilityValue(hasMatches ? "\(currentMatchIndex + 1) de \(matches.count)" : (hasQuery ? "Nenhum resultado" : ""))
+
+            if hasQuery {
+                Text(hasMatches ? "\(currentMatchIndex + 1) de \(matches.count)" : "Nenhum resultado")
+                    .font(.system(size: 11, weight: .medium, design: .monospaced))
+                    .foregroundStyle(hasMatches ? Theme.Colors.textMuted : Theme.Colors.error.opacity(0.85))
+                    .monospacedDigit()
+                    .transition(.opacity)
+            }
+
+            HStack(spacing: 2) {
+                searchNavButton(icon: "chevron.up", enabled: hasMatches, label: "Resultado anterior") {
+                    prevMatch(proxy: proxy)
+                }
+                searchNavButton(icon: "chevron.down", enabled: hasMatches, label: "Próximo resultado") {
+                    nextMatch(proxy: proxy)
+                }
+                searchNavButton(icon: "xmark", enabled: true, label: "Fechar busca") {
+                    closeSearch()
+                }
+                .keyboardShortcut(.cancelAction)
+            }
+
+            // Hidden buttons provide standard macOS Find Next / Previous shortcuts
+            Button(action: { nextMatch(proxy: proxy) }) { Color.clear }
+                .buttonStyle(.plain).frame(width: 0, height: 0).opacity(0)
+                .keyboardShortcut("g", modifiers: .command)
+                .accessibilityHidden(true)
+            Button(action: { prevMatch(proxy: proxy) }) { Color.clear }
+                .buttonStyle(.plain).frame(width: 0, height: 0).opacity(0)
+                .keyboardShortcut("g", modifiers: [.command, .shift])
+                .accessibilityHidden(true)
+        }
+        .padding(.horizontal, Theme.Metrics.spacingLarge)
+        .frame(height: 44)
+        .background {
+            ZStack {
+                VisualEffectView(material: .hudWindow, blendingMode: .withinWindow)
+                Theme.Colors.glassSurface
+            }
+        }
+        .overlay(alignment: .bottom) {
+            Rectangle()
+                .fill(Theme.Colors.border)
+                .frame(height: 0.5)
+        }
+        .maeSoftShadow()
+        .accessibilityElement(children: .contain)
+    }
+
+    @ViewBuilder
+    private func searchNavButton(icon: String, enabled: Bool, label: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: icon)
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(enabled ? Theme.Colors.textMuted : Theme.Colors.textMuted.opacity(0.4))
+                .frame(width: 28, height: 28)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(!enabled)
+        .accessibilityLabel(label)
     }
 
     // MARK: - Empty State

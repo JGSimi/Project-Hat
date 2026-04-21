@@ -4,8 +4,41 @@ struct ChatBubble: View {
     let message: ChatMessage
     var animationIndex: Int = 0
     var isGrouped: Bool = false
+    var searchQuery: String = ""
+    var isActiveMatch: Bool = false
     @State private var isHovered = false
     @State private var showCopied = false
+
+    private var hasSearchMatch: Bool {
+        guard !searchQuery.isEmpty, !message.content.isEmpty else { return false }
+        return message.content.range(
+            of: searchQuery,
+            options: [.caseInsensitive, .diacriticInsensitive]
+        ) != nil
+    }
+
+    /// Builds an AttributedString with yellow highlights on each query occurrence.
+    /// The active-match bubble gets stronger highlights; inactive-match bubbles get subtle ones.
+    /// Limited to 50 ranges per message to avoid pathological performance.
+    private func highlightedString(_ text: String) -> AttributedString {
+        var attr = AttributedString(text)
+        guard !searchQuery.isEmpty else { return attr }
+
+        let strong = Color.yellow.opacity(0.75)
+        let soft = Color.yellow.opacity(0.35)
+        let bg: Color = isActiveMatch ? strong : soft
+
+        var searchRange = attr.startIndex..<attr.endIndex
+        var count = 0
+        while count < 50,
+              let range = attr[searchRange].range(of: searchQuery, options: [.caseInsensitive, .diacriticInsensitive]) {
+            attr[range].backgroundColor = bg
+            attr[range].foregroundColor = .black
+            searchRange = range.upperBound..<attr.endIndex
+            count += 1
+        }
+        return attr
+    }
 
     private static let timeFormatter: DateFormatter = {
         let f = DateFormatter()
@@ -123,7 +156,13 @@ struct ChatBubble: View {
                     VStack(alignment: message.isUser ? .trailing : .leading, spacing: 4) {
                         if message.isUser {
                             // User: subtle accent bubble
-                            Text(.init(message.content))
+                            Group {
+                                if hasSearchMatch {
+                                    Text(highlightedString(message.content))
+                                } else {
+                                    Text(.init(message.content))
+                                }
+                            }
                                 .font(Theme.Typography.bodySmall)
                                 .padding(.horizontal, 14)
                                 .padding(.vertical, 10)
@@ -152,6 +191,21 @@ struct ChatBubble: View {
                             HatMarkdownView(markdown: message.content)
                                 .font(Theme.Typography.bodySmall)
                                 .padding(.vertical, 4)
+                                .padding(.horizontal, hasSearchMatch ? 8 : 0)
+                                .overlay {
+                                    if hasSearchMatch {
+                                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                            .stroke(
+                                                Color.yellow.opacity(isActiveMatch ? 0.9 : 0.6),
+                                                lineWidth: isActiveMatch ? 2 : 1
+                                            )
+                                    }
+                                }
+                                .maeGlow(
+                                    color: (hasSearchMatch && isActiveMatch) ? .yellow : .clear,
+                                    radius: 8,
+                                    opacity: (hasSearchMatch && isActiveMatch) ? 0.4 : 0
+                                )
                         }
 
                         // Copy button + timestamp — appear on hover

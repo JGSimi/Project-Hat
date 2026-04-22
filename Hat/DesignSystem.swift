@@ -661,7 +661,8 @@ struct MaeActionRow: View {
             Spacer()
         }
         .accessibilityElement(children: .combine)
-        .accessibilityLabel(subtitle != nil ? "\(title), \(subtitle!)" : title)
+        // Prefer .map over force unwrap to avoid crash if guard condition is ever refactored
+        .accessibilityLabel(subtitle.map { "\(title), \($0)" } ?? title)
     }
 }
 
